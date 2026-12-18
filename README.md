@@ -32,6 +32,17 @@ contains the R package "dagbagM" for learning directed acyclic graphs for mixtur
 
 ## Major update disclosure
 
+### Update (2026-12-18): initial graph option `iniGraph`
+
+- `hc` and `hc_boot` add an `iniGraph` argument: a p by p logical or 0-1 matrix giving the initial graph for the hill-climbing search, using the same convention as `whiteList` and `blackList` (the (i,j)th-entry TRUE/1 means the edge i-->j). See [Example 3](#example-3-initial-graph-inigraph).
+- The search starts from `iniGraph` together with `whiteList`. Unlike whitelisted edges, `iniGraph` edges are not fixed: hill climbing may delete or reverse them.
+- `iniGraph` must have a zero diagonal, must not contain blacklisted edges, and must be acyclic together with `whiteList`.
+- In `hc_boot`, every bootstrap replicate starts from the same `iniGraph` (permuted together with the nodes when `nodeShuffle = TRUE`).
+- `hc` and `hc_boot` now accept `whiteList` and `blackList` as either logical or 0-1 matrices, consistent with `score_shd` and `score_shd_freq`. Previously `hc` and `hc_boot` accepted only logical matrices.
+- Backward compatible: the default `iniGraph = NULL` starts from the empty graph and gives the same results as before.
+
+### Version 2.1 (2026-04-30)
+
 This release is a major update with bug fixes, efficiency improvements, and package interface changes.
 
 Main user interface changes:
@@ -42,8 +53,6 @@ Main user interface changes:
 - `score_shd_freq` is a new function for aggregating edge-frequency outputs from `hc_boot(..., output_type = "freq")`.
 - `score_shd`: Argument names changed from `whitelist` and `blacklist` to `whiteList` and `blackList`.
 - `score_shd`: The frequency threshold argument changed from `threshold` to `freq.cutoff`.
-- `hc` and `hc_boot` add an `iniGraph` argument: a p by p logical or 0-1 matrix giving the initial graph for the hill-climbing search (default: empty graph). See [Example 3](#example-3-initial-graph-inigraph).
-- `hc` and `hc_boot` now accept `whiteList` and `blackList` as either logical or 0-1 matrices, consistent with `score_shd` and `score_shd_freq`.
 
 
 ## Installation
