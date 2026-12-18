@@ -11,6 +11,9 @@
 - [Arguments](#Arguments)
 - [Value](#Value)
 - [Examples](#Examples)
+  - [Example 1: continuous nodes](#example-1-continuous-nodes-from-the-bundled-data)
+  - [Example 2: binary node with two continuous parents](#example-2-binary-node-with-two-continuous-parents)
+  - [Example 3: initial graph (iniGraph)](#example-3-initial-graph-inigraph)
 - [Contributions](#contributions)
 
 ## Reference
@@ -39,6 +42,8 @@ Main user interface changes:
 - `score_shd_freq` is a new function for aggregating edge-frequency outputs from `hc_boot(..., output_type = "freq")`.
 - `score_shd`: Argument names changed from `whitelist` and `blacklist` to `whiteList` and `blackList`.
 - `score_shd`: The frequency threshold argument changed from `threshold` to `freq.cutoff`.
+- `hc` and `hc_boot` add an `iniGraph` argument: a p by p logical or 0-1 matrix giving the initial graph for the hill-climbing search (default: empty graph). See [Example 3](#example-3-initial-graph-inigraph).
+- `hc` and `hc_boot` now accept `whiteList` and `blackList` as either logical or 0-1 matrices, consistent with `score_shd` and `score_shd_freq`.
 
 
 ## Installation
@@ -84,13 +89,13 @@ packageVersion("dagbagM")
 
 ```
 hc: Learn a DAG model by hill climbing for mixture of continuous and binary variables.
-dagbagM::hc(Y, nodeType, whiteList, blackList, standardize, tol, maxStep, restart, seed,
-              verbose, debug, addDeleteOnly)
+dagbagM::hc(Y, nodeType, whiteList, blackList, iniGraph, standardize, tol, maxStep,
+              restart, seed, verbose, debug, addDeleteOnly)
 
 hc_boot: Learn a DAG model for every bootstrap resample. Supports sequential and
          parallel (future multisession) execution via the backend argument.
-dagbagM::hc_boot(Y, n.boot, nodeType, whiteList, blackList, standardize, tol, maxStep,
-                   restart, seed, nodeShuffle, backend, workers, verbose, debug,
+dagbagM::hc_boot(Y, n.boot, nodeType, whiteList, blackList, iniGraph, standardize, tol,
+                   maxStep, restart, seed, nodeShuffle, backend, workers, verbose, debug,
                    addDeleteOnly, output_type)
 
 score_shd: Aggregate an ensemble of DAGs using generalized structural hamming distance.
@@ -112,6 +117,7 @@ dagbagM::score_shd_freq(freq, alpha, freq.cutoff, whiteList, blackList, maxStep,
 | nodeType | NULL | a vector of length p specifying the type of each variable: "c" for continuous and "b" for binary |
 | whiteList | NULL | a p by p logical or 0-1 matrix: if the (i,j)th-entry is TRUE/1, the edge i-->j will always be included in the DAG |
 | blackList | NULL | a p by p logical or 0-1 matrix: if the (i,j)th-entry is TRUE/1, the edge i-->j will be excluded from the DAG |
+| iniGraph | NULL | a p by p logical or 0-1 matrix: the initial graph for hill climbing; if the (i,j)th-entry is TRUE/1, the search starts with the edge i-->j. NULL starts from the empty graph. The search starts from `iniGraph` together with `whiteList`; unlike whitelisted edges, `iniGraph` edges can be deleted or reversed. `iniGraph` must have a zero diagonal, must not contain blacklisted edges, and must be acyclic together with `whiteList`. In `hc_boot`, every bootstrap replicate starts from the same `iniGraph` |
 | standardize | TRUE | logical: whether to standardize continuous nodes to have mean zero and sd one |
 | tol | 1e-06 | a scalar: minimum BIC improvement threshold for accepting a step |
 | maxStep | 2000 | an integer: the maximum number of search steps of the hill climbing algorithm |
@@ -314,6 +320,72 @@ sum(adj.bag.mix==1 & true.dir.mix==1) / sum(true.dir.mix==1)  ## Power: 0.621621
 # Recovery and bootstrap frequencies for the two added continuous -> binary edges
 sum(adj.bag.mix[c(1, 2), p + 1] == 1) / 2  ## Power for added binary-node parents: 0
 boot.freq.mix[c(1, 2), p + 1] # 0.28 0.31
+```
+
+### Example 3: initial graph (iniGraph)
+
+`iniGraph` sets the starting graph of the hill-climbing search, using the same
+0-1 (or logical) matrix convention as `whiteList` and `blackList`. Use it to
+encode soft prior knowledge, or to warm-start the search from a previous
+estimate. Edges in `whiteList` are always kept. Edges in `iniGraph` are only a
+starting point: the search keeps them only if they improve the BIC, and can
+delete or reverse them.
+
+This example continues from Example 2 (it reuses `Y.mix`, `nodeType.mix`,
+`true.dir.mix`, `boot.freq.mix` and `adj.bag.mix`). In Example 2, bootstrap
+aggregation lost the two continuous --> binary edges: their selection
+frequencies were only 0.28 and 0.31. Here those two edges are given as a soft
+prior through `iniGraph`.
+
+```
+# Initial graph: start the search with parent1 --> binary_child and parent2 --> binary_child
+iniGraph.mix <- matrix(0, p + 1, p + 1)
+iniGraph.mix[c(1, 2), p + 1] <- 1
+
+# (i) single hill-climbing fit from the initial graph
+fit.ini <- dagbagM::hc(Y = Y.mix, nodeType = nodeType.mix,
+                       iniGraph = iniGraph.mix,
+                       standardize = TRUE, tol = 1e-6,
+                       maxStep = 1000, restart = 1,
+                       seed = 2, verbose = FALSE)
+adj.ini <- fit.ini$adjacency
+adj.ini[c(1, 2), p + 1] # TRUE TRUE: both prior edges are kept because they improve the BIC
+
+# (ii) bootstrap: every replicate starts from the same initial graph
+boot.freq.ini <- dagbagM::hc_boot(Y = Y.mix, n.boot = 100,
+                                  nodeType = nodeType.mix,
+                                  iniGraph = iniGraph.mix,
+                                  standardize = TRUE, tol = 1e-6,
+                                  maxStep = 1000, restart = 1,
+                                  seed = 2, nodeShuffle = TRUE,
+                                  backend = "future", workers = 5,
+                                  output_type = "freq",
+                                  verbose = FALSE)
+
+adj.bag.ini <- dagbagM::score_shd_freq(freq = boot.freq.ini,
+                                       alpha = 1,
+                                       freq.cutoff = 0.5)
+
+# Overall DAG estimation after bootstrap aggregation
+sum(adj.bag.ini==1 & true.dir.mix==0) / sum(adj.bag.ini==1)   ## FDR: 0.3684211
+sum(adj.bag.ini==1 & true.dir.mix==1) / sum(true.dir.mix==1)  ## Power: 0.6486486
+
+# The prior edges are kept, but not forced: their frequencies are 0.87, not 1
+# as they would be with whiteList, so they are dropped in the
+# replicates where they do not improve the BIC
+boot.freq.ini[c(1, 2), p + 1] # 0.87 0.87
+adj.bag.ini[c(1, 2), p + 1]   # 1 1
+
+# (iii) warm start: refine the bagged DAG from Example 2 by hill climbing
+fit.warm <- dagbagM::hc(Y = Y.mix, nodeType = nodeType.mix,
+                        iniGraph = adj.bag.mix,
+                        standardize = TRUE, tol = 1e-6,
+                        maxStep = 1000, restart = 1, seed = 2)
+fit.cold <- dagbagM::hc(Y = Y.mix, nodeType = nodeType.mix,
+                        standardize = TRUE, tol = 1e-6,
+                        maxStep = 1000, restart = 1, seed = 2)
+sum(fit.warm$score)  ## total BIC from the warm start:  25298.71
+sum(fit.cold$score)  ## total BIC from the empty graph: 25413.78
 ```
 
 ## Contributions

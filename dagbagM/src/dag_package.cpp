@@ -156,6 +156,7 @@ void validate_hc_inputs(const Rcpp::NumericMatrix& Y,
                         const Rcpp::CharacterVector& nodeType,
                         const Rcpp::LogicalMatrix& whiteList,
                         const Rcpp::LogicalMatrix& blackList,
+                        const Rcpp::LogicalMatrix& iniGraph,
                         double tol,
                         int maxStep,
                         int restart,
@@ -174,6 +175,9 @@ void validate_hc_inputs(const Rcpp::NumericMatrix& Y,
   if (whiteList.nrow() != p || whiteList.ncol() != p ||
       blackList.nrow() != p || blackList.ncol() != p) {
     Rcpp::stop("whiteList and blackList must be p by p logical matrices");
+  }
+  if (iniGraph.nrow() != p || iniGraph.ncol() != p) {
+    Rcpp::stop("iniGraph must be a p by p logical matrix");
   }
   if (!std::isfinite(tol) || tol < 0.0) {
     Rcpp::stop("tol must be a finite nonnegative scalar");
@@ -220,6 +224,34 @@ void validate_hc_inputs(const Rcpp::NumericMatrix& Y,
   }
   if (!is_dag(white, p)) {
     Rcpp::stop("whiteList must be acyclic");
+  }
+
+  // iniGraph follows the same 0/1 convention as whiteList/blackList. The HC
+  // start graph is iniGraph | whiteList, so the union must be a valid DAG and
+  // must not use any blacklisted edge.
+  std::vector<unsigned char> start = logical_matrix_to_graph(iniGraph, "iniGraph");
+  for (int i = 0; i < p; ++i) {
+    if (has_edge(start, i, i, p)) {
+      Rcpp::stop("iniGraph diagonal must be FALSE");
+    }
+    for (int j = 0; j < p; ++j) {
+      if (has_edge(start, i, j, p) && has_edge(black, i, j, p)) {
+        Rcpp::stop("iniGraph and blackList conflict");
+      }
+      if (has_edge(white, i, j, p)) {
+        set_edge(start, i, j, p, true);
+      }
+    }
+  }
+  for (int i = 0; i < p; ++i) {
+    for (int j = i + 1; j < p; ++j) {
+      if (has_edge(start, i, j, p) && has_edge(start, j, i, p)) {
+        Rcpp::stop("iniGraph combined with whiteList cannot contain both directions of an edge");
+      }
+    }
+  }
+  if (!is_dag(start, p)) {
+    Rcpp::stop("iniGraph combined with whiteList must be acyclic");
   }
 }
 
@@ -758,7 +790,8 @@ Rcpp::IntegerMatrix aggregate_freq_cpp(const Rcpp::NumericMatrix& seleFreq,
 
 } // namespace
 
-// Run one hill-climbing search from the whitelist-initialized graph.
+// Run one hill-climbing search starting from iniGraph | whiteList.
+// Whitelisted edges are fixed; iniGraph-only edges may be deleted or reversed.
 //
 // Operation types in the returned trace:
 //   1: add from -> to
@@ -787,6 +820,7 @@ Rcpp::List hc1(const Rcpp::NumericMatrix& Y,
                const Rcpp::CharacterVector& nodeType,
                const Rcpp::LogicalMatrix& whiteList,
                const Rcpp::LogicalMatrix& blackList,
+               const Rcpp::LogicalMatrix& iniGraph,
                double tol = 1e-6,
                int maxStep = 500,
                int seed = 1,
@@ -794,7 +828,7 @@ Rcpp::List hc1(const Rcpp::NumericMatrix& Y,
                bool verbose = false,
                bool debug = false,
                bool addDeleteOnly = false) {
-  validate_hc_inputs(Y, nodeType, whiteList, blackList, tol, maxStep, 1, seed);
+  validate_hc_inputs(Y, nodeType, whiteList, blackList, iniGraph, tol, maxStep, 1, seed);
 
   const int n = Y.nrow();
   const int p = Y.ncol();
@@ -804,7 +838,10 @@ Rcpp::List hc1(const Rcpp::NumericMatrix& Y,
   }
 
   const std::vector<unsigned char> white = logical_matrix_to_graph(whiteList, "whiteList");
-  std::vector<unsigned char> graph = white;
+  std::vector<unsigned char> graph = logical_matrix_to_graph(iniGraph, "iniGraph");
+  for (int k = 0; k < p * p; ++k) {
+    if (white[k]) graph[k] = 1;
+  }
   const std::vector<unsigned char> black = logical_matrix_to_graph(blackList, "blackList");
   AdjList parents = graph_to_parents(graph, p);
   AdjList children = graph_to_children(graph, p);
@@ -815,7 +852,7 @@ Rcpp::List hc1(const Rcpp::NumericMatrix& Y,
   for (int i = 0; i < p; ++i) {
     curScore[i] = node_score(workspace, Y, types, parents, i);
     if (!std::isfinite(curScore[i])) {
-      Rcpp::stop("initial node score is non-finite; check data and whitelist");
+      Rcpp::stop("initial node score is non-finite; check data, whiteList and iniGraph");
     }
   }
 
@@ -1071,6 +1108,7 @@ Rcpp::List hc_(const Rcpp::NumericMatrix& Y,
                const Rcpp::CharacterVector& nodeType,
                const Rcpp::LogicalMatrix& whiteList,
                const Rcpp::LogicalMatrix& blackList,
+               const Rcpp::LogicalMatrix& iniGraph,
                double tol = 1e-6,
                int maxStep = 500,
                int restart = 1,
@@ -1078,14 +1116,14 @@ Rcpp::List hc_(const Rcpp::NumericMatrix& Y,
                bool verbose = false,
                bool debug = false,
                bool addDeleteOnly = false) {
-  validate_hc_inputs(Y, nodeType, whiteList, blackList, tol, maxStep, restart, seed);
+  validate_hc_inputs(Y, nodeType, whiteList, blackList, iniGraph, tol, maxStep, restart, seed);
 
   Rcpp::List bestRes;
   double bestScore = kInf;
   const bool flip = restart > 1;
   for (int i = 0; i < restart; ++i) {
     // Space restart seeds by 101 to ensure independence across restarts.
-    Rcpp::List curRes = hc1(Y, nodeType, whiteList, blackList, tol, maxStep,
+    Rcpp::List curRes = hc1(Y, nodeType, whiteList, blackList, iniGraph, tol, maxStep,
                             static_cast<int>(static_cast<unsigned int>(seed) +
                                              static_cast<unsigned int>(i) * 101U),
                             flip, verbose, debug, addDeleteOnly);

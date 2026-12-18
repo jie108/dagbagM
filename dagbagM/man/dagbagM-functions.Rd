@@ -15,12 +15,12 @@ learning, bootstrap aggregation, and graph summaries.
 }
 \usage{
 hc(Y, nodeType = NULL, whiteList = NULL, blackList = NULL,
-   standardize = TRUE, tol = 1e-6, maxStep = 2000L,
+   iniGraph = NULL, standardize = TRUE, tol = 1e-6, maxStep = 2000L,
    restart = 1L, seed = 1L, verbose = FALSE, debug = FALSE,
    addDeleteOnly = FALSE)
 
 hc_boot(Y, n.boot = 100L, nodeType = NULL, whiteList = NULL,
-        blackList = NULL, standardize = TRUE, tol = 1e-6,
+        blackList = NULL, iniGraph = NULL, standardize = TRUE, tol = 1e-6,
         maxStep = 2000L, restart = 1L, seed = 1L,
         nodeShuffle = TRUE,
         backend = c("sequential", "future"),
@@ -41,6 +41,16 @@ score_shd_freq(freq, alpha = 1, freq.cutoff = 0.5, whiteList = NULL,
 \code{"b"} for binary nodes.}
 \item{whiteList}{Logical or 0/1 matrix of required directed edges.}
 \item{blackList}{Logical or 0/1 matrix of forbidden directed edges.}
+\item{iniGraph}{Optional \code{p by p} logical or 0/1 matrix giving the
+initial graph for hill climbing, using the same convention as
+\code{whiteList} and \code{blackList}: entry \code{[i, j]} is \code{TRUE}
+(or 1) for the directed edge \code{i -> j}. \code{NULL} (default) starts from
+the empty graph. The search starts from \code{iniGraph | whiteList}; unlike
+whitelisted edges, edges in \code{iniGraph} may be deleted or reversed.
+\code{iniGraph} must have a \code{FALSE} diagonal, must not contain any
+blacklisted edge, and must form a DAG together with \code{whiteList}. In
+\code{hc_boot} the same initial graph is used for every bootstrap replicate
+(permuted together with the nodes when \code{nodeShuffle = TRUE}).}
 \item{standardize}{Whether to standardize continuous nodes before fitting.}
 \item{tol}{Minimum BIC improvement threshold.}
 \item{maxStep}{Maximum hill-climbing steps. In \code{score_shd} and
@@ -121,6 +131,13 @@ whiteList2[1:2, 3] <- TRUE
 
 fit2 <- hc(Ymix, nodeType2, whiteList = whiteList2, maxStep = 50, seed = 2)
 fit2$adjacency
+
+## Start the search from a user-supplied initial graph (0/1 matrix)
+iniGraph2 <- matrix(0, 3, 3)
+iniGraph2[1, 2] <- 1
+fit3 <- hc(Ymix, nodeType2, whiteList = whiteList2, iniGraph = iniGraph2,
+           maxStep = 50, seed = 2)
+fit3$adjacency
 
 boot_freq2 <- hc_boot(Ymix, n.boot = 5, nodeType = nodeType2,
                       whiteList = whiteList2, maxStep = 50, seed = 2,

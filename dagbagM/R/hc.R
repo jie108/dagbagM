@@ -21,6 +21,25 @@
   seen == p
 }
 
+.as_graph_matrix <- function(x, p, name) {
+  ## Coerce a graph constraint (whiteList, blackList, iniGraph) to a p by p
+  ## logical matrix. Accepts logical matrices or numeric/integer 0-1 matrices;
+  ## x[i, j] == TRUE / 1 means the directed edge i -> j.
+  msg <- paste0(name, " must be a p by p logical or 0/1 matrix with no NA values")
+  if (!is.matrix(x) || !identical(dim(x), c(p, p)) || anyNA(x)) {
+    stop(msg)
+  }
+  if (is.logical(x)) {
+    out <- x
+  } else if (is.numeric(x) && all(x %in% c(0, 1))) {
+    out <- x != 0
+  } else {
+    stop(msg)
+  }
+  out <- matrix(as.logical(out), p, p)
+  out
+}
+
 .validate_controls <- function(tol, maxStep, restart, seed) {
   ## Keep public integer-like controls signed and checked before they cross the
   ## R/C++ boundary. The C++ entry points repeat these checks for direct use.
@@ -45,7 +64,7 @@
 }
 
 .validate_hc_inputs <- function(Y, nodeType, whiteList, blackList,
-                               tol, maxStep, restart, seed) {
+                               tol, maxStep, restart, seed, iniGraph = NULL) {
   ## Validate and normalise all inputs shared by hc() and hc_boot().
   ## Returns raw (unscaled) Y; standardization is the caller's responsibility:
   ##   hc()      -- scales the full dataset once, before the single HC run.
@@ -82,10 +101,7 @@
   if (is.null(whiteList)) {
     whiteList <- matrix(FALSE, p, p)
   }
-  if (!is.matrix(whiteList) || !is.logical(whiteList) ||
-      !identical(dim(whiteList), c(p, p)) || anyNA(whiteList)) {
-    stop("whiteList must be a p by p logical matrix with no NA values")
-  }
+  whiteList <- .as_graph_matrix(whiteList, p, "whiteList")
   if (any(diag(whiteList))) {
     stop("whiteList diagonal must be FALSE")
   }
@@ -100,13 +116,31 @@
     blackList <- matrix(FALSE, p, p)
     diag(blackList) <- TRUE
   }
-  if (!is.matrix(blackList) || !is.logical(blackList) ||
-      !identical(dim(blackList), c(p, p)) || anyNA(blackList)) {
-    stop("blackList must be a p by p logical matrix with no NA values")
-  }
+  blackList <- .as_graph_matrix(blackList, p, "blackList")
   diag(blackList) <- TRUE
   if (any(whiteList & blackList)) {
     stop("whiteList and blackList conflict")
+  }
+
+  ## iniGraph: optional starting graph for hill climbing, same 0/1 convention.
+  ## HC starts from iniGraph | whiteList. Unlike whiteList edges, iniGraph
+  ## edges are not fixed and may be deleted or reversed during the search.
+  if (is.null(iniGraph)) {
+    iniGraph <- matrix(FALSE, p, p)
+  }
+  iniGraph <- .as_graph_matrix(iniGraph, p, "iniGraph")
+  if (any(diag(iniGraph))) {
+    stop("iniGraph diagonal must be FALSE")
+  }
+  if (any(iniGraph & blackList)) {
+    stop("iniGraph and blackList conflict")
+  }
+  startGraph <- iniGraph | whiteList
+  if (any(startGraph & t(startGraph))) {
+    stop("iniGraph combined with whiteList cannot contain both directions of an edge")
+  }
+  if (!.is_dag_matrix(startGraph)) {
+    stop("iniGraph combined with whiteList must be acyclic")
   }
 
   controls <- .validate_controls(tol, maxStep, restart, seed)
@@ -116,6 +150,7 @@
     nodeType = nodeType,
     whiteList = whiteList,
     blackList = blackList,
+    iniGraph = iniGraph,
     maxStep = controls$maxStep,
     restart = controls$restart,
     seed = controls$seed
@@ -123,7 +158,7 @@
 }
 
 hc <- function(Y, nodeType = NULL, whiteList = NULL, blackList = NULL,
-               standardize = TRUE, tol = 1e-6, maxStep = 2000L,
+               iniGraph = NULL, standardize = TRUE, tol = 1e-6, maxStep = 2000L,
                restart = 1L, seed = 1L, verbose = FALSE, debug = FALSE,
                addDeleteOnly = FALSE) {
   ## standardize = TRUE: continuous columns of Y are scaled to mean 0 / sd 1
@@ -135,7 +170,7 @@ hc <- function(Y, nodeType = NULL, whiteList = NULL, blackList = NULL,
     stop("addDeleteOnly must be TRUE or FALSE")
   }
   args <- .validate_hc_inputs(Y, nodeType, whiteList, blackList,
-                              tol, maxStep, restart, seed)
+                              tol, maxStep, restart, seed, iniGraph)
   if (standardize) {
     for (i in which(args$nodeType == "c")) {
       s <- stats::sd(args$Y[, i])
@@ -144,11 +179,11 @@ hc <- function(Y, nodeType = NULL, whiteList = NULL, blackList = NULL,
       args$Y[, i] <- (args$Y[, i] - mean(args$Y[, i])) / s
     }
   }
-  hc_(args$Y, args$nodeType, args$whiteList, args$blackList, tol,
+  hc_(args$Y, args$nodeType, args$whiteList, args$blackList, args$iniGraph, tol,
       args$maxStep, args$restart, args$seed, verbose, debug, addDeleteOnly)
 }
 
-.fit_boot_one <- function(b, Y, nodeType, whiteList, blackList, tol, maxStep,
+.fit_boot_one <- function(b, Y, nodeType, whiteList, blackList, iniGraph, tol, maxStep,
                           restart, hc_seed, boot_index, node_perm, standardize,
                           verbose, debug, addDeleteOnly) {
   ## Fit one bootstrap HC replicate.
@@ -189,14 +224,16 @@ hc <- function(Y, nodeType = NULL, whiteList = NULL, blackList = NULL,
     node.B <- nodeType[node_perm]
     whiteList.B <- whiteList[node_perm, node_perm, drop = FALSE]
     blackList.B <- blackList[node_perm, node_perm, drop = FALSE]
+    iniGraph.B <- iniGraph[node_perm, node_perm, drop = FALSE]
   } else {
     node.index <- seq_len(p)
     node.B <- nodeType
     whiteList.B <- whiteList
     blackList.B <- blackList
+    iniGraph.B <- iniGraph
   }
 
-  cur_res <- hc_(Y.B, node.B, whiteList.B, blackList.B, tol, maxStep,
+  cur_res <- hc_(Y.B, node.B, whiteList.B, blackList.B, iniGraph.B, tol, maxStep,
                  restart, hc_seed, verbose, debug, addDeleteOnly)
   ## Restore the original node ordering before returning.
   cur_res$adjacency[node.index, node.index, drop = FALSE]
@@ -244,7 +281,7 @@ hc <- function(Y, nodeType = NULL, whiteList = NULL, blackList = NULL,
 }
 
 hc_boot <- function(Y, n.boot = 100L, nodeType = NULL, whiteList = NULL,
-                    blackList = NULL, standardize = TRUE, tol = 1e-6,
+                    blackList = NULL, iniGraph = NULL, standardize = TRUE, tol = 1e-6,
                     maxStep = 2000L, restart = 1L, seed = 1L,
                     nodeShuffle = TRUE,
                     backend = c("sequential", "future"),
@@ -289,7 +326,7 @@ hc_boot <- function(Y, n.boot = 100L, nodeType = NULL, whiteList = NULL,
     stop("addDeleteOnly must be TRUE or FALSE")
   }
   args <- .validate_hc_inputs(Y, nodeType, whiteList, blackList,
-                              tol, maxStep, restart, seed)
+                              tol, maxStep, restart, seed, iniGraph)
   n <- nrow(args$Y)
   p <- ncol(args$Y)
 
@@ -342,7 +379,7 @@ hc_boot <- function(Y, n.boot = 100L, nodeType = NULL, whiteList = NULL,
     if (verbose) message("Processing bootstrap sample ", b)
     node_perm <- if (!is.null(node_permutations)) node_permutations[[b]] else NULL
     .fit_boot_one(b, args$Y, args$nodeType, args$whiteList, args$blackList,
-                  tol, args$maxStep, args$restart, hc_seeds[b],
+                  args$iniGraph, tol, args$maxStep, args$restart, hc_seeds[b],
                   boot_indices[[b]], node_perm, standardize,
                   verbose, debug, addDeleteOnly)
   }
@@ -389,7 +426,7 @@ hc_boot <- function(Y, n.boot = 100L, nodeType = NULL, whiteList = NULL,
 ##   (3) HC seed: i * 11L + seed (here) vs seed + i (hc_boot()).
 ## ---------------------------------------------------------------------------
 
-.fit_boot_one_parallel <- function(i, Y, nodeType, whiteList, blackList, tol,
+.fit_boot_one_parallel <- function(i, Y, nodeType, whiteList, blackList, iniGraph, tol,
                                    maxStep, restart, seed, nodeShuffle,
                                    verbose, debug, addDeleteOnly) {
   ## Original .fit_boot_one logic: generates bootstrap indices and the node
@@ -411,13 +448,14 @@ hc_boot <- function(Y, n.boot = 100L, nodeType = NULL, whiteList = NULL,
   node.B     <- nodeType[node.rand]
   whiteList.B <- whiteList[node.rand, node.rand, drop = FALSE]
   blackList.B <- blackList[node.rand, node.rand, drop = FALSE]
-  curRes <- hc_(Y.B, node.B, whiteList.B, blackList.B, tol, maxStep,
+  iniGraph.B <- iniGraph[node.rand, node.rand, drop = FALSE]
+  curRes <- hc_(Y.B, node.B, whiteList.B, blackList.B, iniGraph.B, tol, maxStep,
                 restart, i * 11L + seed, verbose, debug, addDeleteOnly)
   curRes$adjacency[node.index, node.index, drop = FALSE]
 }
 
 hc_boot_parallel <- function(Y, n.boot = 100L, nodeType = NULL, whiteList = NULL,
-                             blackList = NULL, standardize = TRUE, tol = 1e-6,
+                             blackList = NULL, iniGraph = NULL, standardize = TRUE, tol = 1e-6,
                              maxStep = 2000L, restart = 1L, seed = 1L,
                              nodeShuffle = TRUE, numThread = 2L,
                              verbose = FALSE, debug = FALSE,
@@ -456,7 +494,7 @@ hc_boot_parallel <- function(Y, n.boot = 100L, nodeType = NULL, whiteList = NULL
   ## Validate inputs; then apply full-dataset standardization so each worker
   ## receives pre-scaled data (original behavior).
   args <- .validate_hc_inputs(Y, nodeType, whiteList, blackList,
-                              tol, maxStep, restart, seed)
+                              tol, maxStep, restart, seed, iniGraph)
   if (standardize) {
     for (i in which(args$nodeType == "c")) {
       s <- stats::sd(args$Y[, i])
@@ -482,7 +520,7 @@ hc_boot_parallel <- function(Y, n.boot = 100L, nodeType = NULL, whiteList = NULL
     .options.future = list(seed = TRUE, packages = "dagbagM")
   ) %dofuture% {
     .fit_boot_one_parallel(i, args$Y, args$nodeType, args$whiteList,
-                           args$blackList, tol, args$maxStep,
+                           args$blackList, args$iniGraph, tol, args$maxStep,
                            args$restart, args$seed, nodeShuffle,
                            verbose, debug, addDeleteOnly)
   }

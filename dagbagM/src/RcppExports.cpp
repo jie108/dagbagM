@@ -12,8 +12,8 @@ Rcpp::Rostream<false>& Rcpp::Rcerr = Rcpp::Rcpp_cerr_get();
 #endif
 
 // hc_
-Rcpp::List hc_(const Rcpp::NumericMatrix& Y, const Rcpp::CharacterVector& nodeType, const Rcpp::LogicalMatrix& whiteList, const Rcpp::LogicalMatrix& blackList, double tol, int maxStep, int restart, int seed, bool verbose, bool debug, bool addDeleteOnly);
-RcppExport SEXP _dagbagM_hc_(SEXP YSEXP, SEXP nodeTypeSEXP, SEXP whiteListSEXP, SEXP blackListSEXP, SEXP tolSEXP, SEXP maxStepSEXP, SEXP restartSEXP, SEXP seedSEXP, SEXP verboseSEXP, SEXP debugSEXP, SEXP addDeleteOnlySEXP) {
+Rcpp::List hc_(const Rcpp::NumericMatrix& Y, const Rcpp::CharacterVector& nodeType, const Rcpp::LogicalMatrix& whiteList, const Rcpp::LogicalMatrix& blackList, const Rcpp::LogicalMatrix& iniGraph, double tol, int maxStep, int restart, int seed, bool verbose, bool debug, bool addDeleteOnly);
+RcppExport SEXP _dagbagM_hc_(SEXP YSEXP, SEXP nodeTypeSEXP, SEXP whiteListSEXP, SEXP blackListSEXP, SEXP iniGraphSEXP, SEXP tolSEXP, SEXP maxStepSEXP, SEXP restartSEXP, SEXP seedSEXP, SEXP verboseSEXP, SEXP debugSEXP, SEXP addDeleteOnlySEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -21,6 +21,7 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< const Rcpp::CharacterVector& >::type nodeType(nodeTypeSEXP);
     Rcpp::traits::input_parameter< const Rcpp::LogicalMatrix& >::type whiteList(whiteListSEXP);
     Rcpp::traits::input_parameter< const Rcpp::LogicalMatrix& >::type blackList(blackListSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::LogicalMatrix& >::type iniGraph(iniGraphSEXP);
     Rcpp::traits::input_parameter< double >::type tol(tolSEXP);
     Rcpp::traits::input_parameter< int >::type maxStep(maxStepSEXP);
     Rcpp::traits::input_parameter< int >::type restart(restartSEXP);
@@ -28,7 +29,7 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< bool >::type verbose(verboseSEXP);
     Rcpp::traits::input_parameter< bool >::type debug(debugSEXP);
     Rcpp::traits::input_parameter< bool >::type addDeleteOnly(addDeleteOnlySEXP);
-    rcpp_result_gen = Rcpp::wrap(hc_(Y, nodeType, whiteList, blackList, tol, maxStep, restart, seed, verbose, debug, addDeleteOnly));
+    rcpp_result_gen = Rcpp::wrap(hc_(Y, nodeType, whiteList, blackList, iniGraph, tol, maxStep, restart, seed, verbose, debug, addDeleteOnly));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -66,7 +67,7 @@ END_RCPP
 }
 
 static const R_CallMethodDef CallEntries[] = {
-    {"_dagbagM_hc_", (DL_FUNC) &_dagbagM_hc_, 11},
+    {"_dagbagM_hc_", (DL_FUNC) &_dagbagM_hc_, 12},
     {"_dagbagM_score_shd_freq_cpp", (DL_FUNC) &_dagbagM_score_shd_freq_cpp, 6},
     {"_dagbagM_score_shd_cpp", (DL_FUNC) &_dagbagM_score_shd_cpp, 6},
     {NULL, NULL, 0}
