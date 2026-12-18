@@ -14,6 +14,7 @@
   - [Example 1: continuous nodes](#example-1-continuous-nodes-from-the-bundled-data)
   - [Example 2: binary node with two continuous parents](#example-2-binary-node-with-two-continuous-parents)
   - [Example 3: initial graph (iniGraph)](#example-3-initial-graph-inigraph)
+  - [Example 4: covariance matrix given a DAG (dag_LinMech)](#example-4-covariance-matrix-given-a-dag-dag_linmech)
 - [Contributions](#contributions)
 
 ## Reference
@@ -26,13 +27,14 @@ Chowdhury, S., Wang, R., Yu, Q. et al. DAGBagM: learning directed acyclic graphs
 ## Overview
 ```
 dagbagM: 
-contains the R package "dagbagM" for learning directed acyclic graphs for mixtures of continuous and binary variables
+contains the R package "dagbagM" for learning directed acyclic graphs for mixtures of continuous and binary variables,
+and for estimating the covariance matrix implied by a given DAG
 
 ```
 
 ## Major update disclosure
 
-### Update (2026-12-18): initial graph option `iniGraph`
+### Update (2026-12-18): initial graph option `iniGraph` and covariance estimation `dag_LinMech`
 
 - `hc` and `hc_boot` add an `iniGraph` argument: a p by p logical or 0-1 matrix giving the initial graph for the hill-climbing search, using the same convention as `whiteList` and `blackList` (the (i,j)th-entry TRUE/1 means the edge i-->j). See [Example 3](#example-3-initial-graph-inigraph).
 - The search starts from `iniGraph` together with `whiteList`. Unlike whitelisted edges, `iniGraph` edges are not fixed: hill climbing may delete or reverse them.
@@ -40,6 +42,7 @@ contains the R package "dagbagM" for learning directed acyclic graphs for mixtur
 - In `hc_boot`, every bootstrap replicate starts from the same `iniGraph` (permuted together with the nodes when `nodeShuffle = TRUE`).
 - `hc` and `hc_boot` now accept `whiteList` and `blackList` as either logical or 0-1 matrices, consistent with `score_shd` and `score_shd_freq`. Previously `hc` and `hc_boot` accepted only logical matrices.
 - Backward compatible: the default `iniGraph = NULL` starts from the empty graph and gives the same results as before.
+- New function `dag_LinMech(Y, adj)`: estimates the covariance matrix implied by a given DAG from the data, by fitting the linear mechanism (Gaussian structural equation model) of the DAG with node-wise least squares. Returns the DAG-implied covariance `Sigma`, the edge coefficients `coef`, the reduced-form matrix `B`, the error variances `error.var`, and the sample means `mean`. Adapted from `TSDAG_LinMech` in InterCellDAGv3. See [Example 4](#example-4-covariance-matrix-given-a-dag-dag_linmech).
 
 ### Version 2.1 (2026-04-30)
 
@@ -112,6 +115,10 @@ dagbagM::score_shd(boot.adj, alpha, freq.cutoff, whiteList, blackList, maxStep, 
 
 score_shd_freq: Aggregate from an edge frequency matrix using generalized structural hamming distance.
 dagbagM::score_shd_freq(freq, alpha, freq.cutoff, whiteList, blackList, maxStep, verbose)
+
+dag_LinMech: Estimate the covariance matrix implied by a given DAG from the data, by fitting
+             the DAG's linear mechanism (Gaussian structural equation model).
+dagbagM::dag_LinMech(Y, adj, nodeType, standardize, useRidge, ridge)
 ```
 
 
@@ -155,6 +162,18 @@ dagbagM::score_shd_freq(freq, alpha, freq.cutoff, whiteList, blackList, maxStep,
 | verbose | FALSE | logical: whether to print step information |
 
 
+### Arguments for dagbagM::dag_LinMech
+
+| Parameter | Default | Description |
+| :--- | :---: | :--- |
+| Y | | an n by p data matrix: n -- sample size, p -- number of variables |
+| adj | | a p by p logical or 0-1 DAG adjacency matrix: if the (i,j)th-entry is TRUE/1, the DAG has the edge i-->j. Must be acyclic with a zero diagonal. The output of `hc` (its `adjacency` is used), `score_shd` or `score_shd_freq` can be passed directly |
+| nodeType | NULL | a vector of length p specifying the type of each variable: "c" for continuous and "b" for binary; binary nodes are checked to be 0/1 |
+| standardize | FALSE | logical: whether to standardize continuous nodes to have mean zero and sd one before fitting (as `hc` does); FALSE fits on the original scale of Y |
+| useRidge | FALSE | logical: whether to add `ridge` to the diagonal of a parent covariance matrix that is not positive definite |
+| ridge | 1e-08 | a positive scalar: ridge value used when `useRidge = TRUE` |
+
+
 
 ## Value
 
@@ -186,6 +205,20 @@ depends on the `output_type` argument
 | Object | Description |
 | :--- | :--- |
 | (matrix) | a p by p integer adjacency matrix of the aggregated DAG |
+
+### Value for dagbagM::dag_LinMech
+
+`dag_LinMech` fits the linear structural equation model Y_i = mu_i + sum_{j in pa(i)} W[j,i] (Y_j - mu_j) + e_i, with independent errors e_i ~ N(0, omega_i), by regressing each node on its parents in the DAG (least squares on the sample covariance with divisor n, i.e. the Gaussian maximum likelihood estimates). The DAG-implied covariance is Sigma = B diag(omega) B' with B = (I - W')^(-1). Binary nodes are fitted by the same linear mechanism (best linear predictor).
+
+a list of five components
+
+| Object | Description |
+| :--- | :--- |
+| Sigma | p by p DAG-implied covariance matrix B diag(omega) B' |
+| coef | p by p matrix W of direct edge coefficients: coef[j,i] is the effect of parent j on child i (zero where there is no edge) |
+| B | p by p reduced-form (total-effect) matrix B = (I - W')^(-1), with unit diagonal |
+| error.var | length-p vector of error variances omega |
+| mean | length-p vector of sample means |
 
 
   
@@ -395,6 +428,43 @@ fit.cold <- dagbagM::hc(Y = Y.mix, nodeType = nodeType.mix,
                         maxStep = 1000, restart = 1, seed = 2)
 sum(fit.warm$score)  ## total BIC from the warm start:  25298.71
 sum(fit.cold$score)  ## total BIC from the empty graph: 25413.78
+```
+
+### Example 4: covariance matrix given a DAG (dag_LinMech)
+
+`dag_LinMech` estimates the covariance matrix implied by a DAG from the data.
+Each node is regressed on its parents, and the fitted coefficients and error
+variances give the covariance matrix `Sigma` of the DAG's linear structural
+equation model. Unlike the sample covariance, `Sigma` follows the conditional
+independences encoded by the DAG, and it is positive definite even when p >= n.
+
+This example continues from Example 1 (it reuses `Y.n`, `true.dir` and the
+bagged DAG `adj.bag`).
+
+```
+# (i) covariance implied by the bagged DAG from Example 1
+cov.bag   <- dagbagM::dag_LinMech(Y = Y.n, adj = adj.bag)
+Sigma.bag <- cov.bag$Sigma        # 102 x 102 DAG-implied covariance
+cov.bag$coef                      # edge coefficients: coef[j, i] for edge j --> i
+cov.bag$error.var                 # error variances
+
+# (ii) covariance implied by the true DAG, for comparison
+cov.true <- dagbagM::dag_LinMech(Y = Y.n, adj = true.dir)
+
+# (iii) sample covariance (divisor n): singular here because n = p = 102
+S <- crossprod(scale(Y.n, scale = FALSE)) / nrow(Y.n)
+
+min(eigen(S, symmetric = TRUE, only.values = TRUE)$values)          ## ~0 (-3.35e-16)
+min(eigen(Sigma.bag, symmetric = TRUE, only.values = TRUE)$values)  ## 0.1046524
+
+# relative Frobenius distance to the covariance implied by the true DAG
+rel.err <- function(A, B) norm(A - B, "F") / norm(B, "F")
+rel.err(S, cov.true$Sigma)          ## sample covariance: 0.7294428
+rel.err(Sigma.bag, cov.true$Sigma)  ## bagged-DAG covariance: 0.2299329
+
+# A DAG learned by hc() can be passed directly
+fit <- dagbagM::hc(Y = Y.n, nodeType = rep("c", p), maxStep = 1000, seed = 1)
+cov.hc <- dagbagM::dag_LinMech(Y = Y.n, adj = fit)
 ```
 
 ## Contributions

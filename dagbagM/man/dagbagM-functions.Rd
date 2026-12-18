@@ -146,4 +146,6 @@ agg2 <- score_shd_freq(boot_freq2, freq.cutoff = 0.5,
                        whiteList = whiteList2)
 agg2
 }
+\seealso{\code{\link{dag_LinMech}} to estimate the covariance matrix implied
+by a learned DAG.}
 \keyword{models}
