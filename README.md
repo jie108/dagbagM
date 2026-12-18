@@ -42,7 +42,7 @@ and for estimating the covariance matrix implied by a given DAG
 - In `hc_boot`, every bootstrap replicate starts from the same `iniGraph` (permuted together with the nodes when `nodeShuffle = TRUE`).
 - `hc` and `hc_boot` now accept `whiteList` and `blackList` as either logical or 0-1 matrices, consistent with `score_shd` and `score_shd_freq`. Previously `hc` and `hc_boot` accepted only logical matrices.
 - Backward compatible: the default `iniGraph = NULL` starts from the empty graph and gives the same results as before.
-- New function `dag_LinMech(Y, adj)`: estimates the covariance matrix implied by a given DAG from the data, by fitting the linear mechanism (Gaussian structural equation model) of the DAG with node-wise least squares. Returns the DAG-implied covariance `Sigma`, the edge coefficients `coef`, the reduced-form matrix `B`, the error variances `error.var`, and the sample means `mean`. Adapted from `TSDAG_LinMech` in InterCellDAGv3. See [Example 4](#example-4-covariance-matrix-given-a-dag-dag_linmech).
+- New function `dag_LinMech(Y, adj)`: estimates the covariance matrix implied by a given DAG from the data, by fitting the linear mechanism (Gaussian structural equation model) of the DAG with node-wise least squares. Returns the DAG-implied covariance `Sigma`, the edge coefficients `coef`, the reduced-form matrix `B`, the error variances `error.var`, and the sample means `mean`.  See [Example 4](#example-4-covariance-matrix-given-a-dag-dag_linmech).
 
 ### Version 2.1 (2026-04-30)
 
